@@ -688,6 +688,7 @@ html, body {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   font-size: 0.82rem;
   color: var(--text-muted);
 }
@@ -708,6 +709,7 @@ html, body {
   padding: 2px 8px;
   border-radius: 999px;
   background: var(--bg-elevated);
+  white-space: nowrap;
 }
 
 .verdict-pill.v-ok {

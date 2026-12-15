@@ -12,6 +12,7 @@ import {
   DRIFT_MIN_STABLE,
   DRIFT_TEST_MS,
   analyzeDrift,
+  extractStableSamples,
   parseSticks,
   summarizeResult,
   verdictFor,
@@ -20,6 +21,7 @@ import {
   CENTERED_MAX,
   WITHIN_ONE_STEP_MAX,
   formatOffset,
+  tierFor,
   tierForOffset,
 } from './calib/lattice.js';
 import {
@@ -765,40 +767,58 @@ function startDriftTest() {
     $('btn-drift-cancel').classList.add('hidden');
     $('btn-drift-start').disabled = false;
 
-    const result = analyzeDrift(samples);
-    if (!result) {
+    if (samples.length < 10) {
       toast('Not enough HID reports received during drift test.', 4500, { alert: true });
       log('Drift test failed: insufficient HID samples.');
       return;
     }
 
+    const extracted = extractStableSamples(samples);
+    const activeSamples = extracted?.stable?.length ? extracted.stable : samples;
+    const rawResult = analyzeDrift(activeSamples);
+    if (!rawResult) {
+      toast('Not enough HID reports received during drift test.', 4500, { alert: true });
+      log('Drift test failed: insufficient HID samples.');
+      return;
+    }
+
+    const result = {
+      ...rawResult,
+      stableFraction: extracted?.fraction ?? 1,
+      unstable: (extracted?.fraction ?? 1) < DRIFT_MIN_STABLE,
+    };
+
+    const prevSummary = lastDriftResult ? summarizeResult(lastDriftResult) : null;
     lastDriftResult = result;
-    const prevSummary = lastDriftResult && result !== lastDriftResult ? summarizeResult(lastDriftResult) : null;
     renderDriftResults(result, prevSummary);
   }, DRIFT_TEST_MS);
 
   driftRun = { startedAt, samples: [], timer };
 }
 
-function renderDriftResults(result) {
+function renderDriftResults(result, previous = null) {
   const lVerdict = verdictFor(result.left);
   const rVerdict = verdictFor(result.right);
+  const lBadge = tierFor(result.left)?.badge || lVerdict.label;
+  const rBadge = tierFor(result.right)?.badge || rVerdict.label;
 
   $('drift-results').classList.remove('hidden');
   $('drift-left-val').textContent = formatOffset(result.left.offset);
   $('drift-right-val').textContent = formatOffset(result.right.offset);
-  $('drift-left-detail').textContent = `Noise ${result.left.noise.toFixed(2)}% · Stable ${(result.stableFraction * 100).toFixed(0)}%`;
-  $('drift-right-detail').textContent = `Noise ${result.right.noise.toFixed(2)}% · Stable ${(result.stableFraction * 100).toFixed(0)}%`;
+  const stablePct = Math.round((result.stableFraction ?? 1) * 100);
+  $('drift-left-detail').textContent = `Noise ${result.left.noise.toFixed(2)}% · Stable ${stablePct}%`;
+  $('drift-right-detail').textContent = `Noise ${result.right.noise.toFixed(2)}% · Stable ${stablePct}%`;
 
-  const applyPill = (id, verdict) => {
+  const applyPill = (id, label, cls) => {
     const el = $(id);
-    el.textContent = verdict.label;
-    el.className = `verdict-pill ${verdict.cls || ''}`;
+    el.textContent = label;
+    el.className = `verdict-pill ${cls || ''}`;
   };
-  applyPill('drift-left-verdict', lVerdict);
-  applyPill('drift-right-verdict', rVerdict);
+  applyPill('drift-left-verdict', lBadge, lVerdict.cls);
+  applyPill('drift-right-verdict', rBadge, rVerdict.cls);
 
   const msg = driftMessage(result, {
+    previous,
     unsaved,
     writeLock: currentWriteLock().mode,
   });

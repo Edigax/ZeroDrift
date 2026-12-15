@@ -8,6 +8,14 @@
 
 ---
 
+## Preview
+
+<p align="center">
+  <img src="./assets/preview.png" alt="ZeroDrift WebHID DualSense Calibrator Preview" width="900">
+</p>
+
+---
+
 ## Features
 
 - **Real-Time DualSense Telemetry (`250 Hz` HID)** — Live high-DPI left/right stick vector scopes, raw 8-bit `(0..255)` axis readouts, L2/R2 trigger gauges, battery level, and digital button states.
