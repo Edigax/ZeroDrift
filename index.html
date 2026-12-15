@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <title>ZeroDrift — DualSense Stick Calibrator</title>
+  <link rel="icon" type="image/svg+xml" href="./assets/logo.svg">
+  <link rel="stylesheet" href="./css/zerodrift.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Studio Header -->
+    <header class="topbar">
+      <div class="brand">
+        <img src="./assets/logo.svg" alt="ZeroDrift logo" class="brand-logo" width="34" height="34">
+        <div class="brand-text">
+          <div class="brand-name">ZeroDrift <span class="badge badge-accent">WebHID</span></div>
+          <p class="brand-sub">DualSense Stick Drift &amp; NVS Calibrator &middot; 100% Local</p>
+        </div>
+      </div>
+
+      <div class="header-status">
+        <span id="chip-conn" class="status-pill status-idle">Disconnected</span>
+        <span id="chip-board" class="status-pill hidden">—</span>
+        <span id="chip-fw" class="status-pill hidden">—</span>
+        <span id="chip-nv" class="status-pill hidden">NVS —</span>
+        <span id="chip-bat" class="status-pill hidden">Bat —</span>
+        <span id="chip-unsaved" class="status-pill status-warn hidden">Unsaved RAM</span>
+      </div>
+
+      <div class="header-actions">
+        <button id="btn-connect" type="button" class="btn btn-primary">Connect Controller</button>
+        <button id="btn-disconnect" type="button" class="btn btn-ghost hidden">Disconnect</button>
+      </div>
+    </header>
+
+    <!-- Browser / Connection Compatibility Banners -->
+    <div id="banner-webhid" class="banner banner-danger hidden" role="alert">
+      <strong>WebHID Not Available:</strong> Use desktop Google Chrome, Microsoft Edge, or another Chromium browser over <code>https://</code> or <code>localhost</code>.
+    </div>
+
+    <div id="banner-powercycle" class="banner banner-danger hidden" role="alert">
+      <span id="powercycle-text">Calibration session left open on controller. Turn off the controller (hold PS for 10 s), reconnect USB, and confirm below.</span>
+      <button id="btn-powercycle-done" type="button" class="btn btn-sm btn-secondary">I Restarted It</button>
+    </div>
+
+    <div id="banner-unsaved" class="banner banner-warn hidden" role="status">
+      <span><strong>Temporary calibration active in RAM.</strong> Powering off the controller discards it unless you write it to NVS memory.</span>
+      <button id="btn-banner-save" type="button" class="btn btn-sm btn-primary">Review &amp; Save</button>
+    </div>
+
+    <!-- Pre-Connect Onboarding Stage -->
+    <section id="empty-stage" class="connect-hero">
+      <div class="connect-card">
+        <div class="connect-orb">
+          <img src="./assets/logo.svg" alt="" width="56" height="56">
+        </div>
+        <h1>Calibrate your DualSense with precision</h1>
+        <p class="connect-lead">
+          ZeroDrift runs entirely in your browser over WebHID with zero telemetry or cloud uploads.
+          Test resting drift, auto-center sticks, calibrate outer circularity range, and flash permanently to NVS.
+        </p>
+        <div class="connect-steps">
+          <div class="step-item"><span class="step-num">1</span><span>Connect PS5 DualSense via <strong>USB-C data cable</strong> (Bluetooth blocks NVS calibration).</span></div>
+          <div class="step-item"><span class="step-num">2</span><span>Close Steam, DS4Windows, or PlayStation Accessories so the HID interface isn&apos;t locked.</span></div>
+          <div class="step-item"><span class="step-num">3</span><span>Click <strong>Connect Controller</strong> and pick <em>DualSense Wireless Controller</em>.</span></div>
+        </div>
+        <div class="connect-cta-row">
+          <button id="btn-connect-hero" type="button" class="btn btn-primary btn-lg">Connect DualSense via USB</button>
+        </div>
+        <p id="connect-error" class="error-box hidden" role="alert"></p>
+      </div>
+    </section>
+
+    <!-- Main Connected Studio Workspace -->
+    <main id="workspace" class="workspace hidden">
+      <!-- Left Column: Live Hardware Telemetry -->
+      <section class="panel telemetry-panel" aria-label="Live DualSense Telemetry">
+        <div class="panel-head">
+          <div>
+            <h2>Live Stick &amp; Input Scopes</h2>
+            <p class="panel-sub">Real-time 250 Hz HID telemetry &middot; Raw normalized vector space</p>
+          </div>
+          <button id="btn-clear-trails" type="button" class="btn btn-ghost btn-sm">Clear Trails</button>
+        </div>
+
+        <div class="sticks-grid">
+          <!-- Left Stick Scope -->
+          <div class="stick-card">
+            <div class="stick-card-head">
+              <span class="stick-label">Left Stick (L3)</span>
+              <span id="lx-ly-badge" class="mono-badge">X +0.0% &middot; Y +0.0%</span>
+            </div>
+            <div class="canvas-wrap">
+              <canvas id="canvas-left" width="280" height="280" aria-label="Left stick vector scope"></canvas>
+            </div>
+            <div class="stick-metrics">
+              <div class="metric">
+                <span class="metric-k">Offset</span>
+                <span id="left-offset" class="metric-v mono">0.6%</span>
+              </div>
+              <div class="metric">
+                <span class="metric-k">Raw XY</span>
+                <span id="left-raw" class="metric-v mono">128, 128</span>
+              </div>
+              <div class="metric">
+                <span class="metric-k">Circularity</span>
+                <span id="left-circ" class="metric-v mono">—</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Stick Scope -->
+          <div class="stick-card">
+            <div class="stick-card-head">
+              <span class="stick-label">Right Stick (R3)</span>
+              <span id="rx-ry-badge" class="mono-badge">X +0.0% &middot; Y +0.0%</span>
+            </div>
+            <div class="canvas-wrap">
+              <canvas id="canvas-right" width="280" height="280" aria-label="Right stick vector scope"></canvas>
+            </div>
+            <div class="stick-metrics">
+              <div class="metric">
+                <span class="metric-k">Offset</span>
+                <span id="right-offset" class="metric-v mono">0.6%</span>
+              </div>
+              <div class="metric">
+                <span class="metric-k">Raw XY</span>
+                <span id="right-raw" class="metric-v mono">128, 128</span>
+              </div>
+              <div class="metric">
+                <span class="metric-k">Circularity</span>
+                <span id="right-circ" class="metric-v mono">—</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Analog Triggers & Buttons Strip -->
+        <div class="inputs-strip">
+          <div class="trigger-box">
+            <div class="trigger-head"><span>L2 Trigger</span><span id="l2-val" class="mono">0%</span></div>
+            <div class="progress-track"><div id="l2-bar" class="progress-fill"></div></div>
+          </div>
+          <div class="trigger-box">
+            <div class="trigger-head"><span>R2 Trigger</span><span id="r2-val" class="mono">0%</span></div>
+            <div class="progress-track"><div id="r2-bar" class="progress-fill"></div></div>
+          </div>
+        </div>
+
+        <div class="buttons-matrix" aria-label="Digital Button States">
+          <span class="btn-chip" data-btn="up">↑</span>
+          <span class="btn-chip" data-btn="down">↓</span>
+          <span class="btn-chip" data-btn="left">←</span>
+          <span class="btn-chip" data-btn="right">→</span>
+          <span class="btn-chip" data-btn="square">□</span>
+          <span class="btn-chip" data-btn="cross">×</span>
+          <span class="btn-chip" data-btn="circle">○</span>
+          <span class="btn-chip" data-btn="triangle">△</span>
+          <span class="btn-chip" data-btn="l1">L1</span>
+          <span class="btn-chip" data-btn="r1">R1</span>
+          <span class="btn-chip" data-btn="l3">L3</span>
+          <span class="btn-chip" data-btn="r3">R3</span>
+          <span class="btn-chip" data-btn="create">Create</span>
+          <span class="btn-chip" data-btn="options">Options</span>
+          <span class="btn-chip" data-btn="ps">PS</span>
+          <span class="btn-chip" data-btn="touch">Pad</span>
+        </div>
+
+        <!-- Hardware Identity Bar -->
+        <dl class="hw-meta">
+          <div><dt>Board</dt><dd id="meta-board">—</dd></div>
+          <div><dt>Color</dt><dd id="meta-color">—</dd></div>
+          <div><dt>Build Date</dt><dd id="meta-build">—</dd></div>
+          <div><dt>Serial</dt><dd id="meta-serial" class="mono">—</dd></div>
+        </dl>
+      </section>
+
+      <!-- Right Column: Calibration Workbench -->
+      <section class="panel workbench-panel" aria-label="Calibration Workbench">
+        <nav class="tabs" role="tablist" aria-label="Calibration Stages">
+          <button type="button" class="tab active" role="tab" aria-selected="true" data-tab="drift">1. Drift Test</button>
+          <button type="button" class="tab" role="tab" aria-selected="false" data-tab="center">2. Center</button>
+          <button type="button" class="tab" role="tab" aria-selected="false" data-tab="range">3. Range</button>
+          <button type="button" class="tab" role="tab" aria-selected="false" data-tab="save">4. Save &amp; NVS</button>
+        </nav>
+
+        <!-- TAB 1: Drift Test -->
+        <div id="tab-drift" class="tab-pane active" role="tabpanel">
+          <div class="pane-intro">
+            <h3>Resting Drift Diagnostics</h3>
+            <p>Release both thumbsticks completely and measure resting center offset over 3 seconds (at 8-bit DualSense LSB precision, 0.56% is the theoretical floor).</p>
+          </div>
+
+          <div class="action-row">
+            <button id="btn-drift-start" type="button" class="btn btn-primary">Run 3s Drift Test</button>
+            <button id="btn-drift-cancel" type="button" class="btn btn-secondary hidden">Cancel</button>
+          </div>
+
+          <div id="drift-progress-wrap" class="progress-panel hidden">
+            <div class="progress-head">
+              <span id="drift-status-text">Sampling resting stick coordinates…</span>
+              <span id="drift-pct" class="mono">0%</span>
+            </div>
+            <div class="progress-track"><div id="drift-bar" class="progress-fill accent"></div></div>
+          </div>
+
+          <div id="drift-results" class="cards-2 hidden">
+            <div class="stat-box">
+              <div class="stat-head"><span>Left Stick</span><span id="drift-left-verdict" class="verdict-pill">—</span></div>
+              <div id="drift-left-val" class="stat-big mono">—</div>
+              <div id="drift-left-detail" class="stat-sub">Noise: —</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-head"><span>Right Stick</span><span id="drift-right-verdict" class="verdict-pill">—</span></div>
+              <div id="drift-right-val" class="stat-big mono">—</div>
+              <div id="drift-right-detail" class="stat-sub">Noise: —</div>
+            </div>
+          </div>
+
+          <div id="drift-advice" class="callout hidden"></div>
+          <div id="contact-fault-box" class="callout callout-warn hidden"></div>
+        </div>
+
+        <!-- TAB 2: Center Calibration -->
+        <div id="tab-center" class="tab-pane" role="tabpanel">
+          <div class="pane-intro">
+            <h3>Center Point Calibration</h3>
+            <p>Choose <strong>Quick Auto-Center</strong> for standard drift (&lt;15%), or <strong>Guided 4-Corner Calibration</strong> for severe off-center sticks or newly soldered modules.</p>
+          </div>
+
+          <div class="method-cards">
+            <article class="method-card">
+              <div class="method-badge">Recommended First</div>
+              <h4>Quick Auto-Center</h4>
+              <p>Hands-off adaptive convergence. Samples untouched center multiple times and automatically fine-tunes toward the 0-LSB floor.</p>
+              <button id="btn-quick-open" type="button" class="btn btn-primary">Start Quick Calibration</button>
+            </article>
+
+            <article class="method-card">
+              <div class="method-badge badge-subtle">Severe Offset / Replacement</div>
+              <h4>Guided 4-Corner Calibration</h4>
+              <p>Interactive 4-diagonal corner sampling (↖ ↗ ↙ ↘). Required when sticks sit beyond 15% from center or after hardware replacement.</p>
+              <button id="btn-guided-open" type="button" class="btn btn-secondary">Start Guided Calibration</button>
+            </article>
+          </div>
+
+          <div class="info-note">
+            <strong>Safety First:</strong> Center calibrations modify active RAM first so you can test the improvement before committing permanently to NVS flash.
+          </div>
+        </div>
+
+        <!-- TAB 3: Range Calibration -->
+        <div id="tab-range" class="tab-pane" role="tabpanel">
+          <div class="pane-intro">
+            <h3>Circularity &amp; Edge Range Calibration</h3>
+            <p>Rotate both thumbsticks slowly along their outer plastic rings to teach the controller its true mechanical throw boundaries. Afterwards, ZeroDrift automatically rechecks center alignment.</p>
+          </div>
+
+          <div class="action-row">
+            <button id="btn-range-open" type="button" class="btn btn-primary">Start Range Calibration</button>
+          </div>
+
+          <div id="range-last-summary" class="callout hidden"></div>
+        </div>
+
+        <!-- TAB 4: Save & Memory -->
+        <div id="tab-save" class="tab-pane" role="tabpanel">
+          <div class="pane-intro">
+            <h3>Permanent NVS Storage &amp; Controller Control</h3>
+            <p>Inspect your DualSense non-volatile memory lock status, compare pre/post offsets, and write verified calibrations permanently to flash.</p>
+          </div>
+
+          <div class="nvs-grid">
+            <div class="stat-box">
+              <div class="stat-head"><span>NVS Lock State</span><button id="btn-nv-refresh" type="button" class="btn btn-ghost btn-sm">Refresh</button></div>
+              <div id="nvs-state-label" class="stat-big">—</div>
+              <div id="nvs-state-detail" class="stat-sub">Temporary changes persist only until power-off while NVS is locked.</div>
+            </div>
+            <div class="stat-box">
+              <div class="stat-head"><span>Session Status</span></div>
+              <div id="save-status-label" class="stat-big">No pending edits</div>
+              <div id="save-status-detail" class="stat-sub">Run Quick, Guided, or Range calibration first.</div>
+            </div>
+          </div>
+
+          <div id="save-lock-reasons" class="callout callout-warn hidden"></div>
+
+          <div class="action-row save-actions">
+            <button id="btn-open-flash" type="button" class="btn btn-primary" disabled>Write to Memory (NVS)</button>
+            <button id="btn-reboot-controller" type="button" class="btn btn-secondary">Restart Controller</button>
+          </div>
+        </div>
+
+        <!-- Persistent Calibration Outcome Panel -->
+        <div id="calib-outcome" class="outcome-panel hidden" data-save="off"></div>
+      </section>
+    </main>
+
+    <!-- Collapsible HID Log Drawer -->
+    <section class="log-drawer">
+      <button id="btn-toggle-log" type="button" class="log-toggle" aria-expanded="false">
+        <span>HID Activity Console</span>
+        <span id="log-count" class="mono-badge">0 events</span>
+      </button>
+      <div id="log-body" class="log-body hidden">
+        <div class="log-toolbar">
+          <span>Local USB WebHID session log</span>
+          <button id="btn-clear-log" type="button" class="btn btn-ghost btn-sm">Clear</button>
+        </div>
+        <pre id="log-pre" class="log-pre"></pre>
+      </div>
+    </section>
+
+    <footer class="footer">
+      <span>ZeroDrift &middot; Open-Source MIT &middot; DualSense protocol derived from <a href="https://github.com/martino-vigiani/sense-calibrator" target="_blank" rel="noopener">sense-calibrator</a> &amp; <a href="https://github.com/dualshock-tools/dualshock-tools.github.io" target="_blank" rel="noopener">dualshock-tools</a></span>
+    </footer>
+  </div>
+
+  <!-- MODAL: Quick Auto-Center -->
+  <div id="modal-quick" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="quick-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="quick-title">Quick Auto-Center</h3>
+        <span id="quick-handsoff" class="handsoff-pill" data-level="unknown">Waiting…</span>
+      </div>
+      <p id="quick-msg" class="modal-msg">Release both thumbsticks completely and keep your hands off during sampling.</p>
+      <div class="progress-track modal-progress"><div id="quick-bar" class="progress-fill accent"></div></div>
+      <div class="modal-actions">
+        <button id="btn-quick-cancel" type="button" class="btn btn-secondary">Cancel</button>
+        <button id="btn-quick-alt" type="button" class="btn btn-ghost hidden">Use Guided</button>
+        <button id="btn-quick-go" type="button" class="btn btn-primary">Start</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Guided 4-Corner Wizard -->
+  <div id="modal-wizard" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="wizard-title">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-head">
+        <h3 id="wizard-title">Guided 4-Corner Calibration</h3>
+        <span id="wizard-handsoff" class="handsoff-pill" data-level="unknown">Waiting…</span>
+      </div>
+      <div id="wizard-dots" class="wizard-dots" aria-label="Wizard Progress">
+        <span class="w-dot active"></span>
+        <span class="w-dot"></span>
+        <span class="w-dot"></span>
+        <span class="w-dot"></span>
+        <span class="w-dot"></span>
+      </div>
+      <div class="wizard-stage">
+        <div id="wizard-corner-visual" class="corner-visual hidden">
+          <div class="corner-ring">
+            <span id="wizard-target-dot" class="corner-target"></span>
+            <span id="wizard-corner-arrow" class="corner-arrow">↖</span>
+          </div>
+          <div id="wizard-corner-live" class="corner-live mono">Reach the highlighted corner with BOTH sticks, then release gently.</div>
+        </div>
+        <p id="wizard-msg" class="modal-msg">Let go of both sticks. When ready, click Start to capture rest reference.</p>
+      </div>
+      <div class="modal-actions">
+        <button id="btn-wizard-cancel" type="button" class="btn btn-secondary">Cancel</button>
+        <button id="btn-wizard-escape" type="button" class="btn btn-danger hidden">Stop &amp; Power Off</button>
+        <button id="btn-wizard-next" type="button" class="btn btn-primary">Start</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Range Calibration -->
+  <div id="modal-range" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="range-title">
+    <div class="modal-card modal-card-lg">
+      <div class="modal-head">
+        <h3 id="range-title">Range Calibration</h3>
+        <span id="range-timer" class="mono-badge">0s</span>
+      </div>
+      <p id="range-msg" class="modal-msg">Press Start, then slowly rotate both sticks along their outer rim at least 2 turns clockwise and half a turn counter-clockwise.</p>
+      <div id="range-checklists" class="range-req-grid hidden">
+        <div class="range-req-col">
+          <h4>Left Stick</h4>
+          <ul id="range-req-left" class="req-list"></ul>
+        </div>
+        <div class="range-req-col">
+          <h4>Right Stick</h4>
+          <ul id="range-req-right" class="req-list"></ul>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="btn-range-cancel" type="button" class="btn btn-secondary">Cancel</button>
+        <button id="btn-range-start" type="button" class="btn btn-primary">Start</button>
+        <button id="btn-range-done" type="button" class="btn btn-primary hidden" disabled>Done</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL: Write to Memory (NVS) -->
+  <div id="modal-flash" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="flash-title">
+    <div class="modal-card">
+      <div class="modal-head">
+        <h3 id="flash-title">Write Calibration to NVS Memory</h3>
+      </div>
+      <p class="modal-msg">This permanently commits the calibrated stick centers and range values to your DualSense EEPROM/NVS.</p>
+      <ul id="flash-summary-list" class="flash-summary-list"></ul>
+      <div id="flash-guard-box" class="callout callout-warn hidden">
+        <p id="flash-guard-text"></p>
+        <label class="checkbox-row">
+          <input id="flash-ack" type="checkbox">
+          <span>I verified the stick behavior and still want to write to permanent memory.</span>
+        </label>
+      </div>
+      <div class="modal-actions">
+        <button id="btn-flash-cancel" type="button" class="btn btn-secondary">Cancel</button>
+        <button id="btn-flash-go" type="button" class="btn btn-primary">Confirm Write</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
